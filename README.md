@@ -17,6 +17,7 @@ Plugin cố ý giữ nhỏ. Mỗi skill ở đây đều đã dùng cho việc t
 | [`brainstorming`](#brainstorming) | Bắt thiết kế trước khi code tính năng mới: hỏi từng câu một, 2–3 phương án kèm đánh đổi, chốt bằng spec được duyệt. |
 | [`design-taste`](#design-taste) | Giữ UI do model dựng khỏi lộ dấu vết máy móc: tìm một mẫu do designer thật làm, rút design DNA về project, rồi đối chiếu bản build bằng screenshot. |
 | [`humanizer`](#humanizer) | Viết lại văn bản nghe giống AI thành giọng người, giữ nguyên nội dung. Vendor từ [blader/humanizer](https://github.com/blader/humanizer). |
+| [`token-usage`](#token-usage) | Đếm token Claude Code đã tiêu trong khoảng thời gian bất kỳ, đọc thẳng transcript dưới `~/.claude/projects`. Không truyền gì thì đo ngày hôm nay. |
 | [`agents/`](#agent) | Hai subagent bọc `design-taste` và `humanizer` để phần việc nặng context chạy ở nơi khác. |
 | `.mcp.json` | Khai báo sẵn [Playwright MCP server](https://github.com/microsoft/playwright-mcp) để skill lái được trình duyệt thật. |
 
@@ -26,6 +27,7 @@ Plugin cố ý giữ nhỏ. Mỗi skill ở đây đều đã dùng cho việc t
 |---|---|---|
 | Claude Code | tất cả | |
 | Node.js ≥ 18 | Playwright MCP | chạy qua `npx`, không phải cài trước |
+| Python 3.9+ | `token-usage` | chỉ dùng thư viện chuẩn |
 | `herdr` | skill `herdr` | skill tự dừng khi thiếu `HERDR_ENV=1`, nên máy không có Herdr vẫn dùng plugin bình thường |
 | `wl-copy` hoặc `xclip` | `handoff` copy clipboard | tuỳ chọn; thiếu thì brief được in ra để copy tay |
 
@@ -145,6 +147,31 @@ message hay mô tả pull request. Đưa cho nó một mẫu văn của bạn th
 
 Vendor nguyên bản ở version 3.0.0; xem `skills/humanizer/UPSTREAM.md` để biết commit
 đã ghim và cách cập nhật.
+
+### token-usage
+
+Trả lời câu "hôm nay đốt hết bao nhiêu token". `skills/token-usage/usage.py` quét
+`~/.claude/projects/**/*.jsonl`, lọc theo khoảng thời gian rồi tổng hợp; không gọi
+mạng, không cần API key, quét hết ~200MB transcript mất chưa tới một giây.
+
+Đối số đầu tiên là khoảng thời gian, **bỏ trống thì đo từ 00:00 hôm nay**. Nhận
+`yesterday`, cửa sổ trượt (`30m`, `6h`, `7d`, `2w`), `week`/`month` và bản `last`
+của chúng, một ngày ISO, một khoảng `2026-09-01..2026-09-15`, hoặc `all`. Cách viết
+tiếng Việt (`hôm qua`, `tuần này`, `3 ngày`) cũng chạy. Khoảng không hiểu được thì
+script thoát hẳn thay vì đoán bừa.
+
+Kết quả tách bốn nhóm token vì đơn giá lệch nhau tới hai bậc: input mới, cache write
+(1.25× hoặc 2× tuỳ TTL), cache read (0.1×, thường chiếm ~95% tổng số), và output
+gồm cả thinking. Kèm bảng chia theo model, project, ngày, giờ hoặc session
+(`--by`), và một cột chi phí ước tính theo giá API — thuê bao không tính tiền theo
+cách đó, nên skill được dặn phải nói rõ chỗ này.
+
+Con số nó đưa ra **thấp hơn** thống kê sẵn có của Claude Code, và đó là chủ ý. Một
+response được ghi thành nhiều dòng JSONL, mỗi content block một dòng, và cả nhóm
+dòng đó đều mang nguyên khối `usage` của cùng một request; `~/.claude/stats-cache.json`
+cộng thẳng nên phóng đại — đo thử một ngày cụ thể ra 63.69M sau khi khử trùng so với
+144.89M khi không khử, lệch 2.3 lần. `usage.py` khử theo
+`(requestId, message.id, sessionId)`; cần đối chiếu thì chạy lại với `--no-dedupe`.
 
 ## MCP server
 
