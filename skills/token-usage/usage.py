@@ -17,6 +17,7 @@ PRICES = {
     "claude-fable-5-1": (10.0, 50.0),
     "claude-mythos-5-1": (10.0, 50.0),
     "claude-fable-5": (10.0, 50.0),
+    "claude-opus-5-5": (4.0, 20.0),
     "claude-opus-5": (5.0, 25.0),
     "claude-opus-4-8": (5.0, 25.0),
     "claude-opus-4-7": (5.0, 25.0),
@@ -26,8 +27,8 @@ PRICES = {
     "claude-haiku-4-5": (1.0, 5.0),
 }
 CACHE_READ_FLAT = {"claude-fable-5-1": 0.25, "claude-mythos-5-1": 0.25}
-# fast mode (Opus 5 / 4.8) tính theo giá premium
-FAST_PRICES = {"claude-opus-5": (10.0, 50.0), "claude-opus-4-8": (10.0, 50.0)}
+# fast mode (Opus 5.5 / 5 / 4.8) tính theo giá premium
+FAST_PRICES = {"claude-opus-5-5": (8.0, 40.0), "claude-opus-5": (10.0, 50.0), "claude-opus-4-8": (10.0, 50.0)}
 
 LOCAL = datetime.now().astimezone().tzinfo
 
