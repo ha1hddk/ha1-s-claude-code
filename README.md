@@ -1,9 +1,9 @@
 # ha1-s-claude-code
 
-Plugin [Claude Code](https://claude.com/claude-code) cá nhân: năm skill lo bàn giao
-phiên, điều khiển terminal, thiết kế tính năng, art direction cho UI và biên tập
-văn bản, hai agent chạy cô lập cho hai việc tốn context nhất, kèm một MCP server
-trình duyệt để kiểm chứng bằng mắt.
+Plugin [Claude Code](https://claude.com/claude-code) cá nhân: các skill lo bàn giao
+phiên, điều khiển terminal, thiết kế tính năng, art direction cho UI, biên tập
+văn bản và giọng viết cho câu trả lời phân tích, hai agent chạy cô lập cho hai
+việc tốn context nhất, kèm một MCP server trình duyệt để kiểm chứng bằng mắt.
 
 Plugin cố ý giữ nhỏ. Mỗi skill ở đây đều đã dùng cho việc thật; thứ nào không qua
 được đợt rà soát thì bỏ hẳn.
@@ -18,7 +18,15 @@ Plugin cố ý giữ nhỏ. Mỗi skill ở đây đều đã dùng cho việc t
 | [`design-taste`](#design-taste) | Giữ UI do model dựng khỏi lộ dấu vết máy móc: tìm một mẫu do designer thật làm, rút design DNA về project, rồi đối chiếu bản build bằng screenshot. |
 | [`humanizer`](#humanizer) | Viết lại văn bản nghe giống AI thành giọng người, giữ nguyên nội dung. Vendor từ [blader/humanizer](https://github.com/blader/humanizer). |
 | [`token-usage`](#token-usage) | Đếm token Claude Code đã tiêu trong khoảng thời gian bất kỳ, đọc thẳng transcript dưới `~/.claude/projects`. Không truyền gì thì đo ngày hôm nay. |
-| [`agents/`](#agent) | Hai subagent bọc `design-taste` và `humanizer` để phần việc nặng context chạy ở nơi khác. |
+| [`report-style`](#report-style) | Viết câu trả lời phân tích theo văn phong báo cáo Gemini Deep Research: đoạn mở đặt bối cảnh, đoạn văn nối nhân quả, bảng so sánh, kết luận có lộ trình. |
+| `karpathy-report` | Dựng phân tích lớn thành một trang HTML một tờ, kiểm bằng screenshot; màn hình chỉ in tóm tắt. |
+| `hooks/report-level.py` | Hook `UserPromptSubmit` nhắc giọng trả lời ở mỗi lượt. Bật bằng `settings.json`, xem [Cấu hình máy](#cấu-hình-máy). |
+| [`agents/`](#agent) | Subagent bọc `design-taste` và `humanizer` để phần việc nặng context chạy ở nơi khác, cộng `agy` gọi Antigravity CLI làm việc câu chữ. |
+| [`scripts/agy-run`](#agy) | Gọi agy không giao diện, chỉ đọc, câu chữ trả về qua JSON rồi ghi ra tệp. Subagent `agy` dùng script này. |
+| [`mods/file-viewer`](#file-viewer) | Mod cho giao diện Claude Code: bấm tên tệp trong câu trả lời để xem cạnh khung chat, kèm LSP. Là plugin riêng, cài và tắt độc lập. |
+| `mods/ocpane` | Mod thử nghiệm: khung hiện thay đổi git và thông tin phiên, mở bằng `/ocpane`. Chưa đưa vào marketplace, chạy bằng `claude --plugin-dir`. |
+| [`config/`](#cấu-hình-máy) | Bản chụp cấu hình `~/.claude` để dựng lại trên máy khác. |
+| `scripts/patch-vscode-elicitation.mjs` | Vá extension VS Code để yêu cầu xác nhận của MCP hiện thành thẻ hỏi quyền. Extension cập nhật thì chạy lại. |
 | `.mcp.json` | Khai báo sẵn [Playwright MCP server](https://github.com/microsoft/playwright-mcp) để skill lái được trình duyệt thật. |
 
 ## Yêu cầu
@@ -27,6 +35,7 @@ Plugin cố ý giữ nhỏ. Mỗi skill ở đây đều đã dùng cho việc t
 |---|---|---|
 | Claude Code | tất cả | |
 | Node.js ≥ 18 | Playwright MCP | chạy qua `npx`, không phải cài trước |
+| TypeScript ≥ 7 | LSP của `file-viewer` | `npm install -g typescript`; thiếu thì vẫn xem tệp được, chỉ không tra được kiểu |
 | Python 3.9+ | `token-usage` | chỉ dùng thư viện chuẩn |
 | `herdr` | skill `herdr` | skill tự dừng khi thiếu `HERDR_ENV=1`, nên máy không có Herdr vẫn dùng plugin bình thường |
 | `wl-copy` hoặc `xclip` | `handoff` copy clipboard | tuỳ chọn; thiếu thì brief được in ra để copy tay |
@@ -173,6 +182,21 @@ cộng thẳng nên phóng đại — đo thử một ngày cụ thể ra 63.69M
 144.89M khi không khử, lệch 2.3 lần. `usage.py` khử theo
 `(requestId, message.id, sessionId)`; cần đối chiếu thì chạy lại với `--no-dedupe`.
 
+### report-style
+
+Giọng viết cho phần phân tích, nghiên cứu, đánh giá: đọc như một báo cáo Gemini Deep
+Research chứ không như tin nhắn chat. Đoạn mở không tiêu đề đặt bối cảnh và nêu phạm
+vi, các mục in đậm dạng "A và B", thân mục là đoạn văn dài nối bằng "Trước hết… Bên
+cạnh đó… Cuối cùng…", từ Hán Việt và danh từ hoá, thuật ngữ tiếng Anh để trong ngoặc,
+bảng so sánh ba bốn cột, kết bằng "Kết luận và Lộ trình Triển khai". Việc thao tác
+(tải file, sửa config, chạy lệnh) vẫn trả lời ngắn như thường.
+
+Giọng này đọc rất có thẩm quyền nên che được số liệu yếu, và chính báo cáo mẫu mắc
+lỗi đó. Skill vì thế bắt nói rõ số nào chưa kiểm được nguồn, cấm bịa nguồn cho câu
+văn tròn trịa. Nó kéo ngược chiều với `humanizer`, nên hai skill chia phạm vi:
+`humanizer` lo commit, PR, README; `report-style` lo câu trả lời phân tích, và không
+chạy `humanizer` lên đầu ra của nó.
+
 ## MCP server
 
 `.mcp.json` khai báo một server stdio tên `playwright`, chạy bằng
@@ -190,6 +214,7 @@ Chạy cô lập thì những thứ đó nằm lại bên trong agent, phiên g�
 |---|---|---|
 | `design-taste` | Hướng thiết kế đã chốt: repo có `design/DIRECTION.md`, hoặc người gọi chỉ đích danh mẫu | File đã đổi, kết quả triage của vòng verify, nguồn gốc hướng thiết kế |
 | `humanizer` | Đoạn văn hoặc tên file, kèm mẫu giọng văn nếu có | Văn bản cuối, danh sách pattern đã sửa, chỗ cố ý giữ nguyên |
+| `agy` | Tệp đề bài đã viết sẵn, tệp kết quả, và conversation id nếu là lượt rà thứ hai | Đường dẫn kết quả, conversation id, ghi chú của agy, thời gian và token |
 
 Cả hai đều đọc `SKILL.md` tương ứng làm nguồn chuẩn thay vì chép lại luật, nên sửa
 skill là agent đổi theo.
@@ -203,6 +228,63 @@ bước cần hỏi. Hai file agent xử lý khác nhau vì mức thiệt hại 
   vào `DIRECTION.md` cho mọi việc sau kế thừa.
 - `humanizer` gặp câu thiếu dữ kiện thì viết câu đơn giản hơn rồi ghi vào báo cáo là
   đã thiếu gì, đúng như luật cấm bịa của skill.
+
+### agy
+
+`agy` là subagent mỏng (Haiku, chỉ có Bash và Read) bọc `scripts/agy-run`. Việc câu chữ do agy (Antigravity CLI, Gemini) viết: rà và sửa chữ giao diện tiếng Việt, prompt hệ thống, văn phong trả lời của bot. Haiku chỉ chạy lệnh rồi báo lại, không tự viết hay sửa câu. Subagent này thay cho cách cũ là mở pane herdr cho agy: không chiếm chỗ màn hình, và hiện trên giao diện như một subagent.
+
+- Cài lệnh một lần: `ln -s ~/Workspaces/ha1-s-claude-code/scripts/agy-run ~/.local/bin/agy-run`.
+- Gọi: viết đề bài vào thư mục task, rồi giao cho subagent `agy` tên tệp đề bài và tệp kết quả. Có thể chạy thẳng `agy-run <đề bài> <kết quả> [conversation id]`.
+- Script chạy `agy -p` bản nguyên gốc với `--mode plan --json-schema`, nên agy không ghi tệp, không chạy lệnh. Kết quả nằm ở `<kết quả>`, ghi chú ở `<kết quả>.notes.md`, `conversation_id` và token ở `<kết quả>.agy.json`. Thử ngày 21/12/2026: 55–80 giây mỗi lượt; hỏi tiếp bằng `conversation_id` thì agy vẫn nhớ ngữ cảnh.
+- Đừng dùng `--mode accept-edits`: ở chế độ đó agy chạy lệnh shell tùy ý mà không hỏi, và `--sandbox` cũng không chặn được.
+- Điều khoản Antigravity mục 6 (đọc ngày 21/12/2026) cho phép chạy CLI nguyên bản không giao diện và gọi nó làm tool hay subagent từ harness khác. Điều khoản cấm dùng token ở nơi khác, sửa hoặc lách runtime, dùng agy làm raw model proxy, chia sẻ tài khoản. Chạy không người trông như vòng lặp hay hẹn giờ thì điều khoản chưa nói rõ, nên không làm.
+
+## Mod
+
+### file-viewer
+
+Thay khung xem tệp có sẵn của Claude Code, vốn không có cài đặt nào để chỉnh. Cài
+bằng `/plugin install file-viewer@ha1-s-claude-code`.
+
+- Tên tệp trong câu trả lời có màu và gạch chân, bấm là mở. Tên trần như
+  `userService.js` cũng bấm được; trùng tên nhiều tệp thì hiện danh sách để chọn.
+- Bấm một tên trong mã TypeScript hoặc JavaScript để xem kiểu, `Go to Definition` và
+  `references`. LSP chạy bằng `tsc --lsp`, bật ở lần bấm đầu, tự tắt sau 3 phút.
+- `Esc` để đóng. Giá trị bí mật trong `.env`, tệp khoá dịch vụ, `.pem` được che.
+- Dự án có `jsconfig.json` thì thư viện được coi là `any` và thư mục test bị bỏ qua,
+  đổi lại LSP tốn khoảng 0,5 GB RAM thay vì 5 GB. Tệp cấu hình của dự án không bị sửa.
+
+Tên tệp ở dòng gọi công cụ (Read, Edit) vẫn mở khung có sẵn.
+
+Sửa mod thì chạy `claude plugin validate mods/file-viewer` và
+`claude plugin test mods/file-viewer`, rồi `/reload-plugins`. Thử giao diện nên bỏ biến
+`TMUX` và `TERM_PROGRAM`: tmux báo có hỗ trợ liên kết nên che mất lỗi chỉ hiện ở Herdr.
+
+## Cấu hình máy
+
+`config/` là bản chụp những phần của `~/.claude` không nằm trong plugin. Sửa trên máy
+thì chép lại vào đây.
+
+| Trong repo | Trên máy |
+|---|---|
+| `config/CLAUDE.md` | `~/.claude/CLAUDE.md` |
+| `config/keybindings.json` | `~/.claude/keybindings.json` |
+| `config/statusline-command.sh` | `~/.claude/statusline-command.sh` |
+| `config/agents/*.md` | `~/.claude/agents/` |
+| `config/settings.json` | gộp tay vào `~/.claude/settings.json` |
+
+Repo công khai nên `settings.json` đã lược `autoMode` (mô tả hạ tầng và luật riêng của
+từng dự án) và đường dẫn cá nhân. Các hook do công cụ khác tự cài cũng không chép:
+Herdr (`herdr-agent-state.sh`) và AWS CLI tự ghi lại khi cài. Skill AWS, HyperFrames và
+`reverse-engineer-anything` lấy từ bộ cài của chính chúng.
+
+MCP server ở mức người dùng, thêm bằng `claude mcp add --scope user`:
+
+```
+claude mcp add --scope user --transport http meta_social_technologies https://mcp.facebook.com/devtools
+claude mcp add --scope user rea -- npx -y rea-agents@6.7.0 mcp
+claude mcp add --scope user aws-mcp -- uvx mcp-proxy-for-aws@latest https://aws-mcp.us-east-1.api.aws/mcp
+```
 
 ## Phát triển
 
