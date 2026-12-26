@@ -1,0 +1,17 @@
+{
+  "$schema": "https://www.schemastore.org/claude-code-keybindings.json",
+  "$docs": "https://code.claude.com/docs/en/keybindings",
+  "bindings": [
+    {
+      "context": "Global",
+      "bindings": {
+        "alt+r": "app:toggleReplTab",
+        "alt+left": "diff:previousSource",
+        "alt+right": "diff:nextSource",
+        "alt+escape": "diff:dismiss",
+        "alt+,": "diff:previousFile",
+        "alt+.": "diff:nextFile"
+      }
+    }
+  ]
+}

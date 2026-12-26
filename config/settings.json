@@ -1,0 +1,78 @@
+{
+  "permissions": {
+    "defaultMode": "auto"
+  },
+  "model": "sonnet",
+  "worktree": {
+    "baseRef": "fresh"
+  },
+  "enableArtifact": false,
+  "statusLine": {
+    "type": "command",
+    "command": "bash \"$HOME/.claude/statusline-command.sh\""
+  },
+  "modelSettings": {
+    "claude-sonnet-5": {
+      "effortLevel": "high"
+    },
+    "claude-opus-5": {
+      "effortLevel": "high"
+    },
+    "claude-opus-5-5": {
+      "effortLevel": "high",
+      "autoCompactWindow": 1000000
+    },
+    "claude-sonnet-5-5": {
+      "effortLevel": "high"
+    },
+    "claude-fable-5-2": {
+      "effortLevel": "high"
+    },
+    "claude-opus-5-6": {
+      "effortLevel": "high"
+    },
+    "claude-sonnet-5-6": {
+      "effortLevel": "medium"
+    }
+  },
+  "autoCompactWindow": 1000000,
+  "advisorModel": "opus",
+  "awaySummaryEnabled": false,
+  "tui": "fullscreen",
+  "timeFormat": "auto",
+  "skipDangerousModePermissionPrompt": true,
+  "theme": "dark",
+  "autoCompactEnabled": true,
+  "idleCompaction": false,
+  "switchModelsOnFlag": true,
+  "fileCheckpointingEnabled": false,
+  "terminalProgressBarEnabled": true,
+  "crossSessionInbound": "accept",
+  "agentPushNotifEnabled": true,
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/Workspaces/ha1-s-claude-code/hooks/report-level.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "enabledPlugins": {
+    "ha1-s-claude-code@ha1-s-claude-code": true,
+    "ui-ux-behaves@anthropic-plugin-directory": true,
+    "file-viewer@ha1-s-claude-code": true
+  },
+  "extraKnownMarketplaces": {
+    "ha1-s-claude-code": {
+      "source": {
+        "source": "github",
+        "repo": "ha1hddk/ha1-s-claude-code"
+      }
+    }
+  }
+}
