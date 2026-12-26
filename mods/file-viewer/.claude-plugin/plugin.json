@@ -1,0 +1,8 @@
+{
+  "name": "file-viewer",
+  "version": "0.1.0",
+  "description": "Bấm tên tệp trong câu trả lời của Claude để xem cạnh khung chat, kèm LSP: kiểu, định nghĩa, nơi dùng",
+  "author": {
+    "name": "ha1vd"
+  }
+}
