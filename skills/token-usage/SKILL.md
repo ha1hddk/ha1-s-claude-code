@@ -5,8 +5,9 @@ description: Đo lượng token Claude Code đã tiêu, đọc thẳng từ tran
 
 # Đo token đã dùng
 
-`usage.py` quét mọi transcript trong `~/.claude/projects/**/*.jsonl`, lọc theo khoảng thời gian,
-khử bản ghi trùng, rồi tổng hợp. Không gọi mạng, không cần API key. Quét toàn bộ 200MB mất ~0.7s.
+`usage.py` quét đệ quy mọi transcript trong `~/.claude/projects/**/*.jsonl` (kể cả subagent ở
+`<project>/<session>/subagents/agent-*.jsonl`), lọc theo khoảng thời gian, khử bản ghi trùng,
+cộng thêm lượt advisor nằm trong `usage.iterations`, rồi tổng hợp. Không gọi mạng, không cần API key. Quét toàn bộ 200MB mất ~0.7s.
 
 ## Chạy
 
@@ -51,12 +52,18 @@ Bốn nhóm token, đơn giá khác nhau hẳn, nên đừng gộp làm một kh
 
 - **input mới** — giá gốc
 - **cache write** — 1.25× (TTL 5 phút) hoặc 2× (TTL 1 giờ) giá input
-- **cache read** — 0.1× giá input; đây thường là ~95% tổng số, và là lý do "tổng token" nghe khổng lồ
+- **cache read** — 0.1× giá input nói chung, nhưng Opus/Sonnet 5.5 là 0.05×, Fable 5.1+ là 0.025× (`CACHE_READ_MULT`); đây thường là ~95% tổng số, và là lý do "tổng token" nghe khổng lồ
 - **output** — đắt nhất, gồm cả thinking
 
 Cột `$` là **ước tính theo giá API hạng nhất**. Thuê bao Claude Code không tính tiền theo cách
 này — nói rõ điều đó khi đưa số cho người dùng, đừng để họ tưởng đang nợ tiền. Bảng giá nằm ở
 `PRICES` đầu file `usage.py`; model lạ hiện `n/a` và không cộng vào chi phí.
+
+Dòng `subagent` là mọi request có `isSidechain` (gồm cả advisor mà subagent gọi). Dòng `advisor`
+là lượt gọi advisor tool: `usage` cấp trên **không** cộng phần này, nó chỉ nằm trong
+`usage.iterations` với `type: advisor_message`, toàn input không cache nên đắt. Bảng theo model
+tách riêng thành `<model> (advisor)`. Cũng vì có nhiều iteration mà phần chia cache 5m/1h ở cấp
+trên chỉ đúng cho iteration đầu, nên script cộng lại từ `iterations`.
 
 ## Con số này khác `/usage` và stats-cache
 

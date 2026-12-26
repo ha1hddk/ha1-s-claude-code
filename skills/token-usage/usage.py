@@ -11,9 +11,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # $/1M token, giá API hạng nhất của Anthropic (input, output).
-# Cache write 5m = 1.25x input, 1h = 2x input, cache read = 0.1x input,
-# trừ các model có cache read niêm yết riêng ở CACHE_READ_FLAT.
+# Cache write 5m = 1.25x input, 1h = 2x input. Cache read mặc định 0.1x input,
+# riêng các model ở CACHE_READ_MULT có hệ số khác (Opus/Sonnet 5.5: 0.05x, Fable 5.1+: 0.025x).
 PRICES = {
+    "claude-fable-5-2": (8.0, 40.0),
+    "claude-mythos-5-2": (8.0, 40.0),
     "claude-fable-5-1": (10.0, 50.0),
     "claude-mythos-5-1": (10.0, 50.0),
     "claude-fable-5": (10.0, 50.0),
@@ -22,13 +24,27 @@ PRICES = {
     "claude-opus-4-8": (5.0, 25.0),
     "claude-opus-4-7": (5.0, 25.0),
     "claude-opus-4-6": (5.0, 25.0),
+    "claude-sonnet-5-5": (2.0, 10.0),
     "claude-sonnet-5": (2.0, 10.0),
     "claude-sonnet-4-6": (3.0, 15.0),
+    # Haiku 5.5 có hai bậc: prompt <= 100K là 0.10/0.50, trên 100K là 0.50/2.50 — xem haiku_rate()
+    "claude-haiku-5-5": (0.10, 0.50),
     "claude-haiku-4-5": (1.0, 5.0),
 }
-CACHE_READ_FLAT = {"claude-fable-5-1": 0.25, "claude-mythos-5-1": 0.25}
+CACHE_READ_MULT = {
+    "claude-fable-5-2": 0.025, "claude-mythos-5-2": 0.025,
+    "claude-fable-5-1": 0.025, "claude-mythos-5-1": 0.025,
+    "claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05,
+}
 # fast mode (Opus 5.5 / 5 / 4.8) tính theo giá premium
 FAST_PRICES = {"claude-opus-5-5": (8.0, 40.0), "claude-opus-5": (10.0, 50.0), "claude-opus-4-8": (10.0, 50.0)}
+
+
+def rate_for(model, fast, prompt_tokens):
+    if model == "claude-haiku-5-5" and prompt_tokens > 100_000:
+        return (0.50, 2.50)
+    return (FAST_PRICES if fast else {}).get(model) or PRICES.get(model)
+
 
 LOCAL = datetime.now().astimezone().tzinfo
 
@@ -133,11 +149,14 @@ def tilde(path: str) -> str:
 
 
 def scan(projects_dir, since, until, include_sidechain=True, dedupe=True):
-    files = sorted(Path(projects_dir).glob("*/*.jsonl"))
+    root = Path(projects_dir)
+    # đệ quy: subagent nằm ở <project>/<session>/subagents/agent-*.jsonl
+    files = sorted(root.rglob("*.jsonl"))
     seen = set()
     by = {k: defaultdict(Bucket) for k in ("day", "model", "project", "session", "hour")}
     total = Bucket()
     side = Bucket()
+    adv = Bucket()
     proj_label = {}  # tên thư mục transcript → cwd ngắn nhất từng thấy (gốc project)
     sess_label = {}  # sessionId → cwd ngắn nhất từng thấy
     first_ts = last_ts = None
@@ -149,7 +168,7 @@ def scan(projects_dir, since, until, include_sidechain=True, dedupe=True):
                 continue
         except OSError:
             continue
-        fallback_proj = f.parent.name
+        fallback_proj = f.relative_to(root).parts[0]
         for line in f.open(errors="replace"):
             if '"usage"' not in line:
                 continue
@@ -184,28 +203,50 @@ def scan(projects_dir, since, until, include_sidechain=True, dedupe=True):
             if is_side and not include_sidechain:
                 continue
 
-            cc = u.get("cache_creation") or {}
-            b = Bucket()
-            b.req = 1
-            b.inp = u.get("input_tokens") or 0
-            b.out = u.get("output_tokens") or 0
-            b.think = (u.get("output_tokens_details") or {}).get("thinking_tokens") or 0
-            b.cw5 = cc.get("ephemeral_5m_input_tokens") or 0
-            b.cw1h = cc.get("ephemeral_1h_input_tokens") or 0
-            if not cc:
-                b.cw5 = u.get("cache_creation_input_tokens") or 0
-            b.cr = u.get("cache_read_input_tokens") or 0
-
             fast = u.get("speed") == "fast"
-            rate = (FAST_PRICES if fast else {}).get(model) or PRICES.get(model)
-            if rate:
-                inr, outr = rate
-                crr = CACHE_READ_FLAT.get(model, inr * 0.1)
-                b.cost = (
-                    b.inp * inr + b.cw5 * inr * 1.25 + b.cw1h * inr * 2.0 + b.cr * crr + b.out * outr
-                ) / 1_000_000
-            else:
-                b.unpriced = True
+            # usage cấp trên chỉ cộng các iteration "message"; lượt advisor nằm riêng trong
+            # iterations (type advisor_message) và không có trong số cấp trên. Phần chia cache
+            # 5m/1h cấp trên cũng chỉ phản ánh iteration đầu, nên khi có iterations thì cộng từ đó.
+            parts = []  # (nhãn model, model để tra giá, khối usage)
+            for it in u.get("iterations") or [u]:
+                if it.get("type") == "advisor_message":
+                    m = it.get("model") or model
+                    parts.append((m + " (advisor)", m, it))
+                else:
+                    parts.append((model, model, it))
+            # thinking chỉ có ở cấp trên — gắn vào iteration message đầu tiên
+            think_total = (u.get("output_tokens_details") or {}).get("thinking_tokens") or 0
+
+            subs = []
+            for label_model, price_model, x in parts:
+                cc = x.get("cache_creation") or {}
+                b = Bucket()
+                b.inp = x.get("input_tokens") or 0
+                b.out = x.get("output_tokens") or 0
+                b.cw5 = cc.get("ephemeral_5m_input_tokens") or 0
+                b.cw1h = cc.get("ephemeral_1h_input_tokens") or 0
+                if not cc:
+                    b.cw5 = x.get("cache_creation_input_tokens") or 0
+                b.cr = x.get("cache_read_input_tokens") or 0
+                rate = rate_for(price_model, fast, b.inp + b.cw5 + b.cw1h + b.cr)
+                if rate:
+                    inr, outr = rate
+                    crr = inr * CACHE_READ_MULT.get(price_model, 0.1)
+                    b.cost = (
+                        b.inp * inr + b.cw5 * inr * 1.25 + b.cw1h * inr * 2.0 + b.cr * crr + b.out * outr
+                    ) / 1_000_000
+                else:
+                    b.unpriced = True
+                subs.append((label_model, b))
+            # mỗi bản ghi assistant = 1 request; lượt advisor đếm riêng làm 1 request trong model của nó
+            first_main = True
+            for label_model, b in subs:
+                if label_model.endswith(" (advisor)"):
+                    b.req = 1
+                elif first_main:
+                    b.req = 1
+                    b.think = think_total
+                    first_main = False
 
             cwd = d.get("cwd") or ""
             best = proj_label.get(fallback_proj)
@@ -213,17 +254,20 @@ def scan(projects_dir, since, until, include_sidechain=True, dedupe=True):
                 proj_label[fallback_proj] = cwd
             proj = fallback_proj
             sid = d.get("sessionId") or "?"
-            b.sessions = {sid}
-            total.add(b)
-            if is_side:
-                side.add(b)
-            by["day"][ts.strftime("%Y-%m-%d")].add(b)
-            by["model"][model + (" (fast)" if fast else "")].add(b)
-            by["project"][proj].add(b)
             if cwd and len(cwd) < len(sess_label.get(sid, cwd + "x")):
                 sess_label[sid] = cwd
-            by["session"][sid].add(b)
-            by["hour"][ts.strftime("%Y-%m-%d %H:00")].add(b)
+            for label_model, b in subs:
+                b.sessions = {sid}
+                total.add(b)
+                if is_side:
+                    side.add(b)
+                if label_model.endswith(" (advisor)"):
+                    adv.add(b)
+                by["day"][ts.strftime("%Y-%m-%d")].add(b)
+                by["model"][label_model + (" (fast)" if fast else "")].add(b)
+                by["project"][proj].add(b)
+                by["session"][sid].add(b)
+                by["hour"][ts.strftime("%Y-%m-%d %H:00")].add(b)
             first_ts = ts if first_ts is None or ts < first_ts else first_ts
             last_ts = ts if last_ts is None or ts > last_ts else last_ts
 
@@ -238,7 +282,7 @@ def scan(projects_dir, since, until, include_sidechain=True, dedupe=True):
     by["session"] = relabel(
         by["session"], lambda k: f"{k[:8]}  {tilde(sess_label.get(k, ''))}"
     )
-    return total, side, by, first_ts, last_ts
+    return total, side, adv, by, first_ts, last_ts
 
 
 def human(n):
@@ -291,7 +335,7 @@ def main():
     a = p.parse_args()
 
     since, until, label = parse_range(a.range)
-    total, side, by, first_ts, last_ts = scan(
+    total, side, adv, by, first_ts, last_ts = scan(
         a.projects_dir, since, until,
         include_sidechain=not a.no_sidechain, dedupe=not a.no_dedupe,
     )
@@ -308,6 +352,7 @@ def main():
             "range": {"label": label, "since": since.isoformat(), "until": until.isoformat()},
             "total": dump(total),
             "sidechain": dump(side),
+            "advisor": dump(adv),
             "by": {k: {n: dump(b) for n, b in v.items()} for k, v in by.items()},
         }, ensure_ascii=False, indent=2))
         return
@@ -326,7 +371,9 @@ def main():
     print(f"    output        {human(total.out):>10}   (trong đó thinking {human(total.think)})")
     print(f"  Request         {total.req:>10,}   ·  {len(total.sessions)} session")
     if side.req:
-        print(f"    subagent      {side.req:>10,} req · {human(side.total)} token")
+        print(f"    subagent      {side.req:>10,} req · {human(side.total)} token · ~${side.cost:,.2f}")
+    if adv.req:
+        print(f"    advisor       {adv.req:>10,} lượt · {human(adv.total)} token · ~${adv.cost:,.2f}")
     if total.unpriced:
         print(f"  Chi phí ước    ~${total.cost:,.2f}   (có model chưa có bảng giá — thiếu phần đó)")
     else:
