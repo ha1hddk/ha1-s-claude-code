@@ -28,7 +28,10 @@ test "${HERDR_ENV:-}" = 1
 **Pass** → the point of a handoff is already achievable here: spawn a sibling pane, start Claude
 Code in it, hand it the work. Do that instead of asking the user to `/clear` and paste. Invoke the
 `herdr` skill and follow its **"Delegate a handoff to a new pane"** section — it owns the pane +
-messaging mechanics; do not reimplement them here.
+messaging mechanics; do not reimplement them here. One rule from it matters here: the new pane and
+the Claude Code session in it get the SAME name, chosen from the handoff slug (`claude --name
+<slug>` via `herdr agent start … -- --name <slug>`). A pane label alone is not enough; the session
+name is what `ListAgents` and `SendMessage` use.
 
 **Fail** → clipboard + fenced block, exactly as before. Not in Herdr means there is no pane to
 delegate to, and the prompt itself is the deliverable.

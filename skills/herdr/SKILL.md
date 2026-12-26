@@ -97,19 +97,27 @@ Focusing a pane, switching to its tab, or regaining outer terminal focus marks t
 
 Default to a sibling pane in the current tab and current working directory. Do not create a workspace, tab, worktree, or different cwd unless the user explicitly requests that topology or location.
 
-Honor a direction requested by the user. **Absent an explicit request, always split `right`** — a new pane goes beside the caller as another column, never stacked below it. Columns keep every agent's prompt on the same baseline and keep transcripts readable; a short stacked pane truncates a TUI far worse than a narrow one does.
+Honor a direction requested by the user. **Absent an explicit request, pick the direction from the column count of the current tab — at most 3 columns side by side:**
 
-```bash
-herdr pane split --current --direction right --no-focus
-```
+- **Fewer than 3 columns** → split the calling pane `right`, adding another column.
+- **Already 3 columns** → do not add a fourth. Split the calling pane `down`, so the new pane sits directly below the pane that asked for it.
 
-Split `down` only when the user asks for it in those terms — "ngang", "horizontal", "below", "stacked", "under this one". Do not infer `down` from the caller's rectangle: a pane that looks narrow is still the user's preferred shape, and silently stacking is the thing they asked not to happen.
-
-Inspect the rectangle only when you need the numbers for a follow-up resize, not to choose the direction:
+Count columns from the tab's rectangles, not from the pane count — a tab of 3 panes may be 3 columns or one column stacked three high:
 
 ```bash
 herdr pane layout --pane "$HERDR_PANE_ID"
 ```
+
+Columns are the distinct left edges among the tab's panes. Read those numbers from the response — do not guess from sidebar order. If the layout response does not let you tell columns apart, fall back to counting panes in the tab (`herdr pane list --workspace "$HERDR_WORKSPACE_ID"`, filtered by `$HERDR_TAB_ID`): under 3 → `right`, otherwise `down`.
+
+```bash
+# < 3 columns
+herdr pane split --current --direction right --no-focus
+# 3 columns: split below the calling pane
+herdr pane split --current --direction down --no-focus
+```
+
+An explicit request always wins: "ngang", "horizontal", "below", "stacked", "under this one" mean `down`; "dọc", "beside", "side by side", "cột mới" mean `right`, even past 3 columns.
 
 Columns land uneven when the tab already holds several. Even them out with `resize`, whose `--amount` is a **fraction of the full width**, not a column count:
 
@@ -117,14 +125,21 @@ Columns land uneven when the tab already holds several. Even them out with `resi
 herdr pane resize --pane w3:p1 --direction left --amount 0.17
 ```
 
-Once columns get too narrow to read, say so and offer `herdr pane zoom --current --toggle` rather than quietly switching to a stacked layout.
-
 Read `result.pane.pane_id` from the JSON response. Give the pane a useful label, then start the requested agent by running only its normal executable so its interactive TUI opens:
 
 ```bash
 herdr pane rename <returned-pane-id> "reviewer"
 herdr pane run <returned-pane-id> "codex"
 ```
+
+**A pane that hosts Claude Code gets two names, and they must match.** The pane label is only what the Herdr sidebar shows; the Claude Code session has its own name, the one `ListAgents` prints and `SendMessage` addresses. Left alone, the session name is generated (`core-chatbot-20`) and says nothing about the work. Set both with the same word — launch Claude Code through `agent start` and pass its `--name` flag after `--`:
+
+```bash
+herdr pane rename <returned-pane-id> "reviewer"
+herdr agent start reviewer --kind claude --pane <returned-pane-id> -- --name reviewer
+```
+
+`herdr agent start <name>` also sets the Herdr-side agent name, so one word names the pane, the Herdr agent and the Claude Code session. The `pane run` fallback needs the flag typed in: `herdr pane run <returned-pane-id> "claude --name reviewer"`. Pick a name that is not already in the `ListAgents` output; session names are unique addresses. Verified 2026-10-06: `agent start probe-naming --kind claude --pane <id> -- --name probe-naming` made `ListAgents` show `probe-naming`.
 
 Use the executable that belongs to the requested agent:
 
@@ -178,33 +193,34 @@ Claude Code sessions can message each other, so use that.
 
 ### Steps
 
-1. **Snapshot the peer list first.** Session names are generated (`core-chatbot-20`), not chosen,
-   so the only reliable way to identify the one you are about to create is the difference.
+1. **Choose the name first.** One short kebab-case word for the task (`sort-find`) names the pane,
+   the Herdr agent and the Claude Code session. It must not already be taken:
 
 ```bash
-# ListAgents tool — record the names you see BEFORE spawning
+# ListAgents tool — the chosen name must not appear among the peers
 ```
 
-2. Split, label, launch. Background work keeps the user's focus:
+2. Split (direction per the 3-column rule in "Start agents interactively"), name the pane, launch
+   Claude Code under the same name. Background work keeps the user's focus:
 
 ```bash
-herdr pane split --current --direction right --no-focus
+herdr pane split --current --direction right --no-focus   # or --direction down at 3 columns
 herdr pane rename <returned-pane-id> "sort-find"
-herdr agent start sort-find --kind claude --pane <returned-pane-id>
+herdr agent start sort-find --kind claude --pane <returned-pane-id> -- --name sort-find
 ```
 
 `agent start --kind` states the agent kind instead of leaving detection to infer it from the
 rendered screen. Verified 2026-09-14: it blocks until the TUI is usable and answers with
-`agent_status: "idle"`, `interactive_ready: true` in that one call — so step 3's wait is normally
-already satisfied when this returns. `herdr pane run <pane> "claude"` remains the fallback if
-`agent start` misbehaves; use it and move on rather than debugging the launcher.
+`agent_status: "idle"`, `interactive_ready: true` in that one call. `-- --name sort-find` passes
+Claude Code's own `--name` flag, so the **session** is called `sort-find` too (verified 2026-10-06).
+`herdr pane run <pane> "claude --name sort-find"` remains the fallback if `agent start`
+misbehaves; use it and move on rather than debugging the launcher. Never launch a bare `claude`
+here: it leaves a generated session name that matches nothing the user sees.
 
-Either way the Herdr-side agent name is **not** the Claude Code session name; the two namespaces
-are separate, which is why step 3 still diffs the peer list.
-
-3. Find its Claude Code session name — `ListAgents` again, and take the row that was not in your
-   snapshot (a just-started peer also shows as `started Ns ago`, which corroborates the diff).
-   Only wait explicitly if step 2 did not already report `interactive_ready`:
+3. Confirm the session exists under that name — one `ListAgents` call must show `sort-find`
+   (`started Ns ago`). A generated name instead (`core-chatbot-20`) means the `--name` flag was
+   dropped: close the pane you created and relaunch, because a running session cannot be renamed
+   from outside. Only wait explicitly if step 2 did not already report `interactive_ready`:
 
 ```bash
 herdr agent wait <returned-pane-id> --until idle --timeout 60000   # usually unnecessary
@@ -214,7 +230,7 @@ herdr agent wait <returned-pane-id> --until idle --timeout 60000   # usually unn
    pasting a long brief — a handoff already lives at `~/.claude/handoffs/<date>-<slug>.md`:
 
 ```json
-{"to": "core-chatbot-20", "summary": "delegate handoff",
+{"to": "sort-find", "summary": "delegate handoff",
  "message": "Đọc ~/.claude/handoffs/2026-09-14-<slug>.md rồi thực thi phần VIỆC NGAY. Ràng buộc: KHÔNG commit, trả lời tiếng Việt."}
 ```
 
@@ -222,10 +238,10 @@ The first line is all the recipient's human sees until they expand it — make i
 message is, not "hi".
 
 5. **Subscribe instead of polling.** `notify_when_idle: true` delivers exactly one notice when that
-session next goes idle or exits. Never loop on `ListAgents` and never send "are you done yet?".
+   session next goes idle or exits. Never loop on `ListAgents` and never send "are you done yet?".
 
 ```json
-{"to": "core-chatbot-20", "notify_when_idle": true}
+{"to": "sort-find", "notify_when_idle": true}
 ```
 
 ### Why messaging beats `pane run` here
@@ -252,7 +268,7 @@ session next goes idle or exits. Never loop on `ListAgents` and never send "are 
 
 ## Run an ordinary command in another pane
 
-Split the calling pane — `right` unless the user asked for a stacked pane — without moving the user's focus:
+Split without moving the user's focus, choosing the direction by the same 3-column rule as for agents — `right` while the tab has fewer than 3 columns, otherwise `down` below the calling pane:
 
 ```bash
 herdr pane split --current --direction right --no-focus
