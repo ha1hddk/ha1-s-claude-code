@@ -24,7 +24,6 @@ Plugin cố ý giữ nhỏ. Mỗi skill ở đây đều đã dùng cho việc t
 | [`agents/`](#agent) | Subagent bọc `design-taste` và `humanizer` để phần việc nặng context chạy ở nơi khác, cộng `agy` gọi Antigravity CLI làm việc câu chữ. |
 | [`scripts/agy-run`](#agy) | Gọi agy không giao diện, chỉ đọc, câu chữ trả về qua JSON rồi ghi ra tệp. Subagent `agy` dùng script này. |
 | [`mods/file-viewer`](#file-viewer) | Mod cho giao diện Claude Code: bấm tên tệp trong câu trả lời để xem cạnh khung chat, kèm LSP. Là plugin riêng, cài và tắt độc lập. |
-| `mods/ocpane` | Mod thử nghiệm: khung hiện thay đổi git và thông tin phiên, mở bằng `/ocpane`. Chưa đưa vào marketplace, chạy bằng `claude --plugin-dir`. |
 | [`config/`](#cấu-hình-máy) | Bản chụp cấu hình `~/.claude` để dựng lại trên máy khác. |
 | `scripts/patch-vscode-elicitation.mjs` | Vá extension VS Code để yêu cầu xác nhận của MCP hiện thành thẻ hỏi quyền. Extension cập nhật thì chạy lại. |
 | `.mcp.json` | Khai báo sẵn [Playwright MCP server](https://github.com/microsoft/playwright-mcp) để skill lái được trình duyệt thật. |
