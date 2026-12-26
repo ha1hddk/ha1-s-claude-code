@@ -1,7 +1,7 @@
 {
   "name": "ha1-s-claude-code",
   "version": "0.1.0",
-  "description": "Personal Claude Code harness: handoff (session brief saved to a store, auto-delegated to a Herdr pane when one is available), herdr (terminal multiplexer control + peer-session delegation), brainstorming (design-first for new features), design-taste (art direction lock + screenshot verify loop against AI-default UI), humanizer (strip AI writing tells from prose without inventing detail), token-usage (measure Claude Code token spend over any time range, read from local transcripts), plus isolated subagents for design-taste and humanizer, and playwright MCP wiring.",
+  "description": "Personal Claude Code harness: handoff (session brief saved to a store, auto-delegated to a Herdr pane when one is available), herdr (terminal multiplexer control + peer-session delegation), brainstorming (design-first for new features), design-taste (art direction lock + screenshot verify loop against AI-default UI), humanizer (strip AI writing tells from prose without inventing detail), token-usage (measure Claude Code token spend over any time range, read from local transcripts), report-style (Gemini Deep Research report voice for analytical answers), plus isolated subagents for design-taste and humanizer, an agy subagent that runs the Antigravity CLI headless for wording work (scripts/agy-run), and playwright MCP wiring.",
   "author": {
     "name": "ha1vd"
   }
