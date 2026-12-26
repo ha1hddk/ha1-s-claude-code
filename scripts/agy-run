@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# agy-run <tệp đề bài> <tệp kết quả> [conversation id để hỏi tiếp]
+# Gọi agy (Antigravity CLI, bản nguyên gốc) ở chế độ không giao diện, chỉ đọc, thay cho mở pane herdr.
+# Thuộc bộ ha1-s-claude-code; subagent `agy` (agents/agy.md) gọi script này. Cài lệnh: ln -s <plugin>/scripts/agy-run ~/.local/bin/agy-run
+# - `--mode plan`: agy không ghi tệp, không chạy lệnh; câu chữ trả về qua `--json-schema` rồi script này tự ghi.
+# - Mỗi lần gọi một việc; không chạy theo vòng lặp hay hẹn giờ, không đụng token (điều khoản Antigravity mục 6).
+# - Ghi: <kết quả> (nội dung), <kết quả>.notes.md (ghi chú/thay đổi), <kết quả>.agy.json (conversation_id, token).
+# Thư mục phụ cho agy đọc thêm: AGY_ADD_DIRS="dir1:dir2".
+set -euo pipefail
+BRIEF=$(readlink -f "$1"); OUT=$(readlink -m "$2"); CONV=${3:-}
+[ -f "$BRIEF" ] || { echo "không thấy đề bài: $BRIEF" >&2; exit 2; }
+SCHEMA=$(mktemp); RAW=$(mktemp); trap 'rm -f "$SCHEMA" "$RAW"' EXIT
+cat > "$SCHEMA" <<'EOF'
+{"type":"object","properties":{"content":{"type":"string","description":"toàn bộ nội dung tệp kết quả mà đề bài yêu cầu"},"notes":{"type":"string","description":"phần thay đổi / lý do / ghi chú đề bài yêu cầu kèm theo"}},"required":["content","notes"]}
+EOF
+ARGS=(--mode plan --json-schema "$SCHEMA" --output-format json --print-timeout "${AGY_TIMEOUT:-900s}")
+[ -n "${AGY_MODEL:-}" ] && ARGS+=(--model "$AGY_MODEL")
+IFS=':' read -ra DIRS <<< "${AGY_ADD_DIRS:-}"; for d in "${DIRS[@]}"; do [ -n "$d" ] && ARGS+=(--add-dir "$d"); done
+[ -n "$CONV" ] && ARGS+=(--conversation "$CONV")
+PROMPT="Đọc đề bài ở $BRIEF và làm đúng theo đó. Không ghi tệp, không chạy lệnh: trả toàn bộ nội dung tệp kết quả trong trường content, phần thay đổi/lý do/ghi chú trong trường notes."
+# Chạy ở gốc repo chứa đề bài (nếu có) để agy đọc được code/tệp ngôn ngữ của repo
+ROOT=$(git -C "$(dirname "$BRIEF")" rev-parse --show-toplevel 2>/dev/null || dirname "$BRIEF")
+cd "$ROOT"
+agy -p "$PROMPT" "${ARGS[@]}" > "$RAW" 2>/dev/null || { echo "agy lỗi (exit $?)" >&2; exit 1; }
+python3 - "$RAW" "$OUT" <<'EOF'
+import json, sys
+raw, out = sys.argv[1], sys.argv[2]
+d = json.load(open(raw))
+if d.get('status') != 'SUCCESS': sys.exit(f"agy status {d.get('status')}: {str(d.get('response'))[:300]}")
+s = d.get('structured_output') or d.get('response')
+s = json.loads(s) if isinstance(s, str) else s
+if not (s or {}).get('content', '').strip(): sys.exit('agy trả content rỗng')
+open(out, 'w').write(s['content'].rstrip() + '\n')
+open(out + '.notes.md', 'w').write(s.get('notes', '').rstrip() + '\n')
+json.dump({k: d.get(k) for k in ('conversation_id', 'duration_seconds', 'num_turns', 'usage')}, open(out + '.agy.json', 'w'), ensure_ascii=False, indent=1)
+print(f"XONG {out} | conversation {d.get('conversation_id')} | {round(d.get('duration_seconds') or 0)}s")
+EOF
