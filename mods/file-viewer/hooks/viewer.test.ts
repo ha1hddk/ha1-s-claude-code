@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { readReply } from './links'
 import type { Block, FileLink } from './links'
-import { isBinary, layOut, maskSecrets, tokenize } from './source'
+import { isBinary, layOut, maskSecrets, spacerHeights, tokenize } from './source'
 
 const files: Record<string, string[]> = {
   'userService.js': ['/r/a/userService.js'],
@@ -55,6 +55,12 @@ test('dòng dài xuống hàng vẫn giữ vị trí gốc để hỏi LSP, tab 
   const second = rows.flatMap(row => row.tokens).find(token => token.text === 'second')
   expect(second!.column).toBe(15)
   expect(rows.length).toBe(2)
+})
+
+test('chỗ trống của tệp trên 10.000 dòng chia nhỏ, tổng không đổi', () => {
+  expect(spacerHeights(0)).toEqual([])
+  expect(spacerHeights(10_000)).toEqual([10_000])
+  expect(spacerHeights(25_300)).toEqual([10_000, 10_000, 5_300])
 })
 
 test('mã nguồn lẫn một ký tự NUL vẫn xem được, tệp nhị phân thì không', () => {

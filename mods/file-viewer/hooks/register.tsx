@@ -2,7 +2,7 @@ import type { EngineInterface, Register, RenderElement } from 'claude-code'
 
 import { readReply } from './links'
 import type { Block, FileLink, FileTarget, Line, Piece } from './links'
-import { isBinary, isCodeForLsp, layOut, maskSecrets, tokenize } from './source'
+import { isBinary, isCodeForLsp, layOut, maskSecrets, spacerHeights, tokenize } from './source'
 import type { Row, Token, TokenKind } from './source'
 
 const PANE = 'file-viewer'
@@ -494,11 +494,11 @@ export const register: Register = on => {
         )}
         {view.symbol && drawSymbol($, view, view.symbol, elements)}
         <Box overflowY="scroll" flexDirection="column">
-          {first > 0 && <Box height={first} flexShrink={0} />}
+          {spacerHeights(first).map((height, index) => <Box key={`above-${index}`} height={height} flexShrink={0} />)}
           {rows.slice(first, last).map((row, index) => first + index === pendingRow
             ? <Box key={view.anchor!} flexShrink={0}>{drawRow($, view, row, gutterWidth, canInspect, elements)}</Box>
             : drawRow($, view, row, gutterWidth, canInspect, elements))}
-          {last < rows.length && <Box height={rows.length - last} flexShrink={0} />}
+          {spacerHeights(rows.length - last).map((height, index) => <Box key={`below-${index}`} height={height} flexShrink={0} />)}
         </Box>
       </Box>
     )

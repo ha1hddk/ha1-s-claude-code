@@ -141,6 +141,15 @@ function cellWidth(char: string): number {
   return /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60]|\p{Emoji_Presentation}/u.test(char) ? 2 : 1
 }
 
+/** Claude Code từ chối `Box` cao quá 10.000 dòng, nên chỗ trống của tệp dài chia thành nhiều khối. */
+const MAX_BOX_ROWS = 10_000
+
+export function spacerHeights(rowCount: number): number[] {
+  const heights: number[] = []
+  for (let left = rowCount; left > 0; left -= MAX_BOX_ROWS) heights.push(Math.min(left, MAX_BOX_ROWS))
+  return heights
+}
+
 /** Dòng dài thì xuống hàng, giữ nguyên `column` gốc của từng mảnh; tab vẽ thành 2 dấu cách. */
 export function layOut(lines: Token[][], columns: number): Row[] {
   const rows: Row[] = []
